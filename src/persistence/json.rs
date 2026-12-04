@@ -141,6 +141,36 @@ mod tests {
             .unwrap();
     }
 
+    #[test]
+    fn compact_decode_rejects_missing_required_section() {
+        std::thread::Builder::new()
+            .stack_size(64 * 1024 * 1024)
+            .spawn(compact_decode_missing_required_section_body)
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
+    fn compact_decode_missing_required_section_body() {
+        use crate::save::SaveRecord;
+
+        let compact = encode_compact(&SaveRecord::default()).unwrap();
+        let mut value: Value = decode(&compact).unwrap();
+        value
+            .as_object_mut()
+            .unwrap()
+            .remove("dungeon")
+            .expect("compact save should contain the required dungeon section");
+
+        let err = decode_compact::<SaveRecord>(&value.to_string())
+            .expect_err("missing dungeon section should fail compact decoding");
+        assert!(
+            err.to_string().contains("missing field `dungeon`"),
+            "unexpected error: {}",
+            err
+        );
+    }
+
     fn compact_round_trip_body() {
         use crate::save::SaveRecord;
         let compact = encode_compact(&SaveRecord::default()).unwrap();
