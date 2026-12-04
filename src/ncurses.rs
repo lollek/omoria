@@ -465,6 +465,25 @@ mod tests {
 
     #[test]
     #[serial_test::serial]
+    fn search_help_draws_query_and_results_on_minimum_terminal() {
+        let _screen = TestScreen::new(25, 150);
+        crate::help::draw_search_for_test("pick");
+        with_stdscr(|window| {
+            assert_eq!(window.get_cur_yx(), (0, 12));
+            let line = |row| {
+                (0..150)
+                    .map(|col| (window.mvinch(row, col) & 0xff) as u8 as char)
+                    .collect::<String>()
+            };
+            assert!(line(0).starts_with("Search: pick"));
+            assert!(line(2).contains("Key"));
+            assert!(line(2).contains("g"));
+            assert!(line(2).contains("Pick up an item"));
+        });
+    }
+
+    #[test]
+    #[serial_test::serial]
     fn restoring_hover_overlay_preserves_prompt_text_and_attributes() {
         let _screen = TestScreen::new(35, 150);
         attron(pancurses::A_BOLD);

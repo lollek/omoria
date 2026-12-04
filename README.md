@@ -33,6 +33,10 @@ make check-fast # Fast verification: formatting, Clippy, Rust tests, and C/Rust 
 make check      # Full verification suite, including C harnesses
 ```
 
+In the game, press `?` to search command descriptions and shop map symbols.
+Type to filter, use Backspace to edit, Page Up/Down to browse, and Escape to
+close the help screen.
+
 Use T0 focused `cargo test <module::filter>` checks during each edit, then run
 T1 `make check-fast` at the end of each behavior or delegated task. Add only
 the C harnesses mapped to touched boundaries in the [testing guide](docs/testing.md).

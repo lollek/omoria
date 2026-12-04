@@ -3,6 +3,11 @@ use libc::{c_char, c_int};
 use std::ffi::CString;
 use std::ptr;
 
+#[no_mangle]
+pub extern "C" fn C_show_help_search() {
+    crate::help::show_search();
+}
+
 lazy_static! {
     static ref HELP_TEXT: Vec<Vec<CString>> = (0..2)
         .map(|page| {

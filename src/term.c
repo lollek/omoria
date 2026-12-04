@@ -158,7 +158,7 @@ void put_buffer_attr(const char *out_str, const long row, const long col,
    consumes ^R to redraw the screen and reset the terminal, so that this
    operation can always be performed at any input prompt.  inkey() never
    returns ^R.	*/
-char inkey(void) {
+static int read_input(bool help_input) {
 
   C_message_log_input();
   refresh();         /* Dump IO buffer		*/
@@ -167,6 +167,17 @@ char inkey(void) {
     const int i = getch();
     if (i == KEY_RESIZE) {
       C_terminal_resize(draw_cave);
+      if (help_input)
+        return -2;
+      continue;
+    }
+    if (help_input && i == KEY_BACKSPACE) {
+      msg_flag = false;
+      return DELETE;
+    }
+    if (help_input && i == KEY_MOUSE) {
+      MEVENT event;
+      (void)getmouse(&event);
       continue;
     }
     /* some machines may not sign extend. */
@@ -213,11 +224,15 @@ char inkey(void) {
       continue;
     if (translated != CTRL_('R')) {
       msg_flag = false;
-      return (char)translated;
+      return translated;
     }
     refresh();
   }
 }
+
+char inkey(void) { return (char)read_input(false); }
+
+int inkey_help(void) { return read_input(true); }
 
 /* Flush the buffer					-RAK-	*/
 void flush(void) {

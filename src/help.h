@@ -5,6 +5,9 @@ enum help_page {
   HELP_PAGE_SHOPS,
 };
 
+/** @brief Show the searchable command and shop help screen. */
+void C_show_help_search(void);
+
 /**
  * @brief Return the number of text lines in a help page.
  * @param page Help page identifier

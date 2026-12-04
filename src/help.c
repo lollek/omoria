@@ -14,21 +14,7 @@
 #include "variables.h"
 
 void help(void) {
-  int line;
-
-  C_clear_screen();
-  for (line = 0; line < C_help_page_line_count(HELP_PAGE_COMMANDS); ++line) {
-    prt(C_help_page_line_text(HELP_PAGE_COMMANDS, line),
-        C_help_page_line_row(HELP_PAGE_COMMANDS, line), 1);
-  }
-  pause_game(24);
-
-  C_clear_screen();
-  for (line = 0; line < C_help_page_line_count(HELP_PAGE_SHOPS); ++line) {
-    prt(C_help_page_line_text(HELP_PAGE_SHOPS, line),
-        C_help_page_line_row(HELP_PAGE_SHOPS, line), 1);
-  }
-  pause_game(24);
+  C_show_help_search();
   draw_cave();
 }
 

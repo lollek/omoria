@@ -267,6 +267,186 @@ pub fn help_page_lines(page: usize) -> Option<&'static [HelpLine]> {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum HelpKind {
+    Guidance,
+    Command,
+    Shop,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct HelpEntry {
+    kind: HelpKind,
+    key: String,
+    description: String,
+}
+
+fn help_entries() -> Vec<HelpEntry> {
+    let mut entries = vec![HelpEntry {
+        kind: HelpKind::Guidance,
+        key: "Movement".to_owned(),
+        description: COMMAND_HELP[0].text.trim().to_owned(),
+    }];
+    for line in &COMMAND_HELP[1..] {
+        for column in line.text.split('|') {
+            let column = column.trim();
+            let (key, rest) = column
+                .split_once(' ')
+                .expect("command help entry has a description");
+            let rest = rest.trim_start();
+            let (key, description) = if let Some(description) = rest.strip_prefix("~ ") {
+                (format!("{key} ~"), description.trim_start())
+            } else {
+                (key.to_owned(), rest)
+            };
+            entries.push(HelpEntry {
+                kind: HelpKind::Command,
+                key,
+                description: description.trim().to_owned(),
+            });
+        }
+    }
+    for line in &SHOP_HELP[1..] {
+        let mut columns = line
+            .text
+            .split("  ")
+            .map(str::trim)
+            .filter(|part| !part.is_empty());
+        while let Some(key) = columns.next() {
+            let description = columns.next().expect("shop help entry has a description");
+            entries.push(HelpEntry {
+                kind: HelpKind::Shop,
+                key: key.to_owned(),
+                description: description.to_owned(),
+            });
+        }
+    }
+    entries
+}
+
+fn search_help(query: &str) -> Vec<HelpEntry> {
+    let query = query.to_ascii_lowercase();
+    let mut matches: Vec<_> = help_entries()
+        .into_iter()
+        .filter_map(|entry| {
+            let description = entry.description.to_ascii_lowercase();
+            let mut chars = description.chars();
+            let matches = query.chars().all(|wanted| chars.any(|ch| ch == wanted));
+            matches.then_some((!description.contains(&query), entry))
+        })
+        .collect();
+    matches.sort_by_key(|(fuzzy, _)| *fuzzy);
+    matches.into_iter().map(|(_, entry)| entry).collect()
+}
+
+const SEARCH_PREFIX: &str = "Search: ";
+const SEARCH_PAGE_SIZE: usize = crate::layout::CLASSIC_MIN_ROWS as usize - 4;
+const SEARCH_QUERY_LIMIT: usize =
+    crate::layout::CLASSIC_MIN_COLS as usize - SEARCH_PREFIX.len() - 1;
+const SEARCH_RESIZE: i32 = -2;
+
+#[derive(Default)]
+struct HelpSearch {
+    query: String,
+    page: usize,
+}
+
+impl HelpSearch {
+    fn handle_key(&mut self, key: i32) -> bool {
+        match key {
+            27 => return true,
+            8 | 127 => {
+                self.query.pop();
+                self.page = 0;
+            }
+            key if key == crate::key_translation::KEY_PAGE_UP as i32 => {
+                self.page = self.page.saturating_sub(1);
+            }
+            key if key == crate::key_translation::KEY_PAGE_DOWN as i32 => {
+                let count = search_help(&self.query).len();
+                if (self.page + 1) * SEARCH_PAGE_SIZE < count {
+                    self.page += 1;
+                }
+            }
+            32..=126 if self.query.len() < SEARCH_QUERY_LIMIT => {
+                self.query.push(key as u8 as char);
+                self.page = 0;
+            }
+            SEARCH_RESIZE => {}
+            _ => {}
+        }
+        false
+    }
+
+    fn frame(&self) -> Vec<String> {
+        let matches = search_help(&self.query);
+        let pages = matches.len().max(1).div_ceil(SEARCH_PAGE_SIZE);
+        let mut lines = vec![
+            format!("{}{}", SEARCH_PREFIX, self.query),
+            "Type to search  |  Backspace: edit  |  Page Up/Down: browse  |  Esc: close".to_owned(),
+        ];
+        if matches.is_empty() {
+            lines.push("No matches".to_owned());
+        } else {
+            lines.extend(
+                matches
+                    .iter()
+                    .skip(self.page * SEARCH_PAGE_SIZE)
+                    .take(SEARCH_PAGE_SIZE)
+                    .map(|entry| {
+                        let label = match entry.kind {
+                            HelpKind::Guidance => "Guide",
+                            HelpKind::Command => "Key",
+                            HelpKind::Shop => "Map symbol",
+                        };
+                        format!("{:<10} {:<8} {}", label, entry.key, entry.description)
+                    }),
+            );
+        }
+        lines.push(format!(
+            "Page {}/{}  ({} matches)",
+            self.page + 1,
+            pages,
+            matches.len()
+        ));
+        lines
+    }
+}
+
+extern "C" {
+    fn inkey_help() -> libc::c_int;
+}
+
+pub fn show_search() {
+    run_search_with(|| unsafe { inkey_help() }, draw_search);
+}
+
+fn run_search_with(mut read_key: impl FnMut() -> i32, mut draw: impl FnMut(&HelpSearch)) {
+    let mut screen = HelpSearch::default();
+    loop {
+        draw(&screen);
+        if screen.handle_key(read_key()) {
+            break;
+        }
+    }
+}
+
+fn draw_search(screen: &HelpSearch) {
+    crate::ncurses::clear();
+    for (row, line) in screen.frame().iter().enumerate() {
+        crate::ncurses::mvaddstr(row as i32, 0, line);
+    }
+    crate::ncurses::mov(0, (SEARCH_PREFIX.len() + screen.query.len()) as i32);
+}
+
+#[cfg(test)]
+pub(crate) fn draw_search_for_test(query: &str) {
+    draw_search(&HelpSearch {
+        query: query.to_owned(),
+        page: 0,
+    });
+}
+
 pub fn ident_char_description(environment: u8, character: u8) -> Option<&'static str> {
     if character == b'@' {
         return None;
@@ -291,6 +471,128 @@ pub fn ident_char_description(environment: u8, character: u8) -> Option<&'static
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn search_finds_individual_commands_and_shop_symbols() {
+        let picked = search_help("pick");
+        assert!(picked.iter().any(|entry| {
+            entry.kind == HelpKind::Command
+                && entry.key == "g"
+                && entry.description == "Pick up an item"
+        }));
+        let alchemy = search_help("alc");
+        assert!(alchemy.iter().any(|entry| {
+            entry.kind == HelpKind::Shop && entry.key == "A" && entry.description == "Alchemy Shop"
+        }));
+    }
+
+    #[test]
+    fn search_is_case_insensitive_and_matches_subsequences() {
+        assert_eq!(search_help("PiCk"), search_help("pick"));
+        assert!(search_help("pku")
+            .iter()
+            .any(|entry| { entry.key == "g" && entry.description == "Pick up an item" }));
+        assert!(search_help("zzzzzzzz").is_empty());
+    }
+
+    #[test]
+    fn empty_query_includes_distinct_entries_from_both_pages() {
+        let entries = search_help("");
+        for (key, description) in [
+            ("g", "Pick up an item"),
+            ("G", "(Nothing)"),
+            ("^G", "(Nothing)"),
+            ("M-G", "(Nothing)"),
+            ("c ~", "Close a door"),
+            ("A", "Alchemy Shop"),
+            ("+", "Unknown"),
+        ] {
+            assert!(
+                entries
+                    .iter()
+                    .any(|entry| entry.key == key && entry.description == description),
+                "missing {}: {}",
+                key,
+                description
+            );
+        }
+        assert_eq!(
+            entries
+                .iter()
+                .filter(|entry| entry.kind == HelpKind::Shop)
+                .count(),
+            17
+        );
+        assert_eq!(
+            entries
+                .iter()
+                .filter(|entry| entry.kind == HelpKind::Command)
+                .count(),
+            COMMAND_HELP[1..]
+                .iter()
+                .map(|line| line.text.split('|').count())
+                .sum::<usize>()
+        );
+    }
+
+    #[test]
+    fn search_screen_edits_pages_and_closes_without_losing_query() {
+        let mut screen = HelpSearch::default();
+        let first = screen.frame();
+        assert!(first.iter().any(|line| line.contains("Page 1/")));
+        assert!(!screen.handle_key(crate::key_translation::KEY_PAGE_DOWN as i32));
+        assert!(screen.frame().iter().any(|line| line.contains("Page 2/")));
+        for key in b"pick " {
+            assert!(!screen.handle_key(*key as i32));
+        }
+        assert!(!screen.handle_key(127));
+        assert_eq!(screen.query, "pick");
+        assert_eq!(screen.page, 0);
+        assert!(screen
+            .frame()
+            .iter()
+            .any(|line| line.contains("g") && line.contains("Pick up an item")));
+        assert!(!screen.handle_key(-2));
+        assert_eq!(screen.query, "pick");
+        assert!(screen.handle_key(27));
+    }
+
+    #[test]
+    fn search_screen_shows_no_results_and_fits_minimum_terminal() {
+        let mut screen = HelpSearch::default();
+        for key in b"zzzzzzzz" {
+            screen.handle_key(*key as i32);
+        }
+        let frame = screen.frame();
+        assert!(frame.iter().any(|line| line.contains("No matches")));
+        assert!(frame.len() <= crate::layout::CLASSIC_MIN_ROWS as usize);
+        assert!(frame
+            .iter()
+            .all(|line| line.len() < crate::layout::CLASSIC_MIN_COLS as usize));
+    }
+
+    #[test]
+    fn search_loop_redraws_after_edit_and_resize_before_closing() {
+        let mut keys = [b'p' as i32, b'i' as i32, -2, 127, 27].iter();
+        let mut frames = Vec::new();
+        run_search_with(
+            || *keys.next().expect("unexpected extra input"),
+            |screen| frames.push(screen.frame()),
+        );
+        assert_eq!(
+            frames
+                .iter()
+                .map(|frame| frame[0].as_str())
+                .collect::<Vec<_>>(),
+            [
+                "Search: ",
+                "Search: p",
+                "Search: pi",
+                "Search: pi",
+                "Search: p"
+            ]
+        );
+    }
 
     #[test]
     fn help_pages_match_legacy_text_and_rows() {

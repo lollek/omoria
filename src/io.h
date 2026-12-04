@@ -9,6 +9,11 @@ void exit_ncurses(void);
 void exit_game(void) __attribute__((noreturn));
 /* extern void inkey(char *getchar); */
 char inkey(void);
+/**
+ * @brief Read help input without dispatching gameplay mouse events.
+ * @return Input byte, or -2 when the terminal was resized
+ */
+int inkey_help(void);
 void inkey_delay(char *getchar);
 void flush(void);
 void inkey_flush(char *x);

@@ -162,6 +162,14 @@ int main(void) {
   assert(mouse.col == 9);
   assert(C_mouse_event_pop().kind == 0);
 
+  assert(ungetch(KEY_BACKSPACE) == OK);
+  assert(inkey_help() == 127);
+  assert(ungetmouse(&event) == OK);
+  assert(ungetch('q') == OK);
+  assert(ungetch(KEY_MOUSE) == OK);
+  assert(inkey_help() == 'q');
+  assert(C_mouse_event_pop().kind == 0);
+
   cur_height = cur_width = 7;
   char_row = char_col = 3;
   memset(cave, 0, sizeof(cave));
@@ -190,6 +198,12 @@ int main(void) {
   cur_height = 0;
   cur_width = 0;
   assert(resize_term(35, 150) == OK);
+  assert(ungetch('r') == OK);
+  assert(ungetch(KEY_RESIZE) == OK);
+  assert(inkey_help() == -2);
+  assert(inkey_help() == 'r');
+  assert(C_layout_is_split());
+
   assert(ungetch('r') == OK);
   assert(ungetch(KEY_RESIZE) == OK);
   assert(inkey() == 'r');
