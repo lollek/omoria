@@ -297,6 +297,19 @@ static void assert_turn_limit_while_resting(void) {
   end_scenario();
 }
 
+static void assert_sidebar_draw_uses_post_update_blindness(void) {
+  begin_scenario();
+  player_flags.blind = 1;
+  player_flags.status |= IS_BLIND;
+  struct command_script script = {NULL, 0, 0, 0};
+  main_loop_with_commands(next_command, &script, 1);
+
+  assert(script.calls == 1);
+  assert(player_flags.blind == 0);
+  assert(headless_terminal_last_equipment_blindness() == 0);
+  end_scenario();
+}
+
 static void assert_turn_limit_while_running(void) {
   begin_scenario();
   struct command_script script = {"SSS", 3, 0, 0};
@@ -508,6 +521,7 @@ int main(void) {
     assert_turn_limit_with_commands();
     assert_message_history_does_not_consume_turn();
     assert_turn_limit_while_resting();
+    assert_sidebar_draw_uses_post_update_blindness();
     assert_turn_limit_while_running();
     assert_turn_limit_cleans_up_search();
     assert_exhaustion(0);

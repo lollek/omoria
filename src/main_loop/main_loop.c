@@ -890,7 +890,6 @@ static void run_main_loop(main_loop_command_source source, void *context,
 
     //{ Screen may need updating, used mostly for stats
     d__print_updated_stats();
-    prt_equipment();
     d__check_light_status();
 
     // Update counters and messages
@@ -928,6 +927,7 @@ static void run_main_loop(main_loop_command_source source, void *context,
     d__update_word_of_recall();
     d__update_hit_points();
     C_check_passive_abilities();
+    prt_equipment();
 
     const bool player_is_able_to_move_this_round =
         player_flags.paralysis < 1 && player_flags.rest < 1 && !death;

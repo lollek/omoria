@@ -3,6 +3,7 @@
 ## Unreleased
 
 * Split layout now lists visible floor items below monsters, grouped by name and clickable for full look descriptions without using a turn.
+* The Split floor-items panel now reflects light and blindness updates before each command.
 
 ## 5-alpha
 

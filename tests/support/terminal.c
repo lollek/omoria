@@ -4,12 +4,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../../src/player.h"
 #include "../../src/variables.h"
 #include "../../src/messages.h"
 
 static bool drawing_allowed;
 static struct headless_terminal_counts counts;
 static struct headless_attributed_draw attributed_draw;
+static int last_equipment_blindness;
 static const char *script;
 static size_t script_count;
 static size_t script_position;
@@ -40,6 +42,7 @@ void headless_terminal_reset(void) {
   drawing_allowed = false;
   counts = (struct headless_terminal_counts){0};
   attributed_draw = (struct headless_attributed_draw){0};
+  last_equipment_blindness = -1;
   script = NULL;
   script_count = 0;
   script_position = 0;
@@ -166,7 +169,13 @@ void headless_move_cursor(int row, int col) {
   record_drawing();
 }
 
-void headless_print_equipment_block(void) { record_drawing(); }
+void headless_print_equipment_block(void) {
+  record_drawing();
+  last_equipment_blindness = player_flags.blind;
+}
+int headless_terminal_last_equipment_blindness(void) {
+  return last_equipment_blindness;
+}
 void headless_print_stat_block(void) { record_drawing(); }
 void headless_clear_screen(void) {
   counts.screen_clears++;
