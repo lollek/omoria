@@ -43,9 +43,10 @@ fn restore_defaults(value: &mut Value, default: &Value) {
         for (key, default_field) in default_map {
             match map.get_mut(key) {
                 Some(field) => restore_defaults(field, default_field),
-                None => {
+                None if is_zero_or_empty(default_field) => {
                     map.insert(key.clone(), default_field.clone());
                 }
+                None => {}
             }
         }
     }
