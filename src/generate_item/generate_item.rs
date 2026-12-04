@@ -316,7 +316,7 @@ pub fn generate_melee_weapon(item_level: u8, item_quality: ItemQuality) -> model
 
 /**
  * Main armor as in not boots, belts, etc
-*/
+ */
 pub fn generate_main_armor(item_level: u8, item_quality: ItemQuality) -> model::Item {
     generate(
         get_random_from_list(ArmorTemplate::vec()),
