@@ -5,6 +5,7 @@
 * The `?` help screen now searches commands and shop map symbols as you type.
 * Split layout now lists visible floor items below monsters, grouped by name and clickable for full look descriptions without using a turn.
 * The Split floor-items panel now reflects light and blindness updates before each command.
+* Light sources now light an area around the player instead of only adjacent squares: wooden torches reach 2 squares, brass lanterns and magic torches 3, and magic lanterns 4. Walls block the light.
 
 ## 5-alpha
 

@@ -2,4 +2,5 @@
 
 pub(crate) mod cell;
 pub(crate) mod door;
+pub(crate) mod light;
 pub mod trap;

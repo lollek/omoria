@@ -13,184 +13,99 @@
 
 #include "light.h"
 
-static bool light_flag; /*	{ Used in MOVE_LIGHT  } */
 
-static void ml__draw_block(const long y1, const long x1, const long y2,
-                           const long x2) {
-  /*{ Given two sets of points, draw the block		}*/
+/* Big enough for the field of view of any light radius up to 7. */
+#define LIGHT_CELLS_MAX 256
 
-  long const topp = maxmin(y1, y2, panel_row_min);
-  long const bott = minmax(y1, y2, panel_row_max);
-  long const left = maxmin(x1, x2, panel_col_min);
-  long const right = minmax(x1, x2, panel_col_max);
-  long const new_topp = y2 - 1; /*{ Margins for new things to appear}*/
-  long const new_bott = y2 + 1;
-  long const new_left = x2 - 1;
-  long const new_righ = x2 + 1;
+/* Cells currently lit by the player's light source (is_temporarily_lit). */
+static coords lit_cells[LIGHT_CELLS_MAX];
+static long lit_count;
 
-  long xmax = 0;
+static void ml__draw_spot(const long y, const long x) {
+  if (!panel_contains(y, x))
+    return;
 
-  ENTER(("ml__draw_block", "%d, %d, %d, %d", y1, x2, y2, x2));
+  chtype tmp_char = test_light(y, x) ? loc_symbol(y, x) : ' ';
+  if (player_flags.image > 0 && randint(12) == 1)
+    tmp_char = (char)(randint(95) + 31);
+  print(tmp_char, y, x);
+}
 
-  /*{ From uppermost to bottom most lines player was on...  }*/
-  /*{ Points are guaranteed to be on the screen (I hope...) }*/
+/* Remember walls and light-revealed objects so they stay on the map. */
+static void ml__memorize(const long y, const long x) {
+  if (cave[y][x].is_permanently_lit || cave[y][x].fm)
+    return;
 
-  for (long y = topp; y <= bott; y++) {
-    long xpos = 0;
-    chtype floor_str[82] = {0};
-    long floor_str_len = 0;
-
-    /*{ Leftmost to rightmost do}*/
-    for (long x = left; x <= right; x++) {
-      chtype tmp_char = ' ';
-      bool flag;
-
-      if (cave[y][x].is_permanently_lit || cave[y][x].fm) {
-        flag = (y == y1 && x == x1) || (y == y2 && x == x2);
-        /* flag = true; */
-      } else {
-        flag = true;
-        if (y >= new_topp && y <= new_bott &&
-            (x >= new_left && x <= new_righ) && cave[y][x].is_temporarily_lit) {
-          if (is_in(cave[y][x].fval, pwall_set)) {
-            cave[y][x].is_permanently_lit = true;
-          } else if (cave[y][x].tptr > 0 &&
-                     is_in(t_list[cave[y][x].tptr].tval, light_set) &&
-                     !cave[y][x].fm) {
-            cave[y][x].fm = true;
-          }
-        }
-      }
-
-      if (cave[y][x].is_permanently_lit || cave[y][x].is_temporarily_lit || cave[y][x].fm)
-        tmp_char = loc_symbol(y, x);
-      if (player_flags.image > 0 && randint(12) == 1)
-        tmp_char = (char)(randint(95) + 31);
-
-      if (flag) {
-        if (xpos == 0)
-          xpos = x;
-        xmax = x;
-      }
-
-      if (xpos > 0) {
-        if (floor_str_len > 80)
-          MSG((": ERROR draw_block floor_str_len "
-               "too big: %d",
-               floor_str_len));
-        floor_str[floor_str_len++] = tmp_char;
-      }
-
-    } /* end for  x */
-
-    if (floor_str_len > 80)
-      MSG((": ERROR draw_block floor_str_len too big: %d", floor_str_len));
-
-    floor_str[floor_str_len] = 0;
-
-    if (xpos > 0) {
-      /*{ Var for PRINT cannot be loop index}*/
-      long const ypos = y;
-      /*print(substr(floor_str,1,1+xmax-xpos),y2,xpos);*/
-
-      if (1 + xmax - xpos + 1 > 80 || 1 + xmax - xpos + 1 < 0)
-        MSG((": ERROR draw_block xmax-xpos is bad\n"));
-
-      floor_str[1 + xmax - xpos + 1] = 0;
-      print_chstr(floor_str, ypos, xpos);
-    }
+  if (is_in(cave[y][x].fval, pwall_set)) {
+    cave[y][x].is_permanently_lit = true;
+  } else if (cave[y][x].tptr > 0 &&
+             is_in(t_list[cave[y][x].tptr].tval, light_set)) {
+    cave[y][x].fm = true;
   }
+}
 
-  LEAVE("ml__draw_block", "m");
+static long ml__field_of_view(const long y, const long x, const long radius,
+                              coords out[LIGHT_CELLS_MAX]) {
+  return C_dungeon_field_of_view(y, x, radius, out, LIGHT_CELLS_MAX);
+}
+
+/*
+ * Turns off the player's light, copying the previously lit cells to `old`
+ * so the caller can redraw them. Returns the number of copied cells.
+ */
+static long ml__turn_off_light(coords old[LIGHT_CELLS_MAX]) {
+  long const count = lit_count;
+  for (long i = 0; i < count; i++) {
+    cave[lit_cells[i].y][lit_cells[i].x].is_temporarily_lit = false;
+    old[i] = lit_cells[i];
+  }
+  lit_count = 0;
+  return count;
 }
 
 static void ml__sub1_move_light(const long y1, const long x1, const long y2,
                                 const long x2) {
   /*{ Normal movement                                   }*/
+  coords old[LIGHT_CELLS_MAX];
 
   ENTER(("ml__sub1_move_light", "%d, %d, %d, %d", y1, x1, y2, x2));
 
-  light_flag = true;
+  long const old_count = ml__turn_off_light(old);
+  lit_count = ml__field_of_view(y2, x2, C_player_light_radius(), lit_cells);
+  for (long i = 0; i < lit_count; i++) {
+    cave[lit_cells[i].y][lit_cells[i].x].is_temporarily_lit = true;
+    ml__memorize(lit_cells[i].y, lit_cells[i].x);
+  }
 
-  /* Turn off lamp light */
-  for (long i = y1 - 1; i <= y1 + 1; i++)
-    for (long j = x1 - 1; j <= x1 + 1; j++)
-      cave[i][j].is_temporarily_lit = false;
-
-  for (long i = y2 - 1; i <= y2 + 1; i++)
-    for (long j = x2 - 1; j <= x2 + 1; j++)
-      cave[i][j].is_temporarily_lit = true;
-
-  ml__draw_block(y1, x1, y2, x2); /*{ Redraw area           }*/
+  for (long i = 0; i < old_count; i++)
+    ml__draw_spot(old[i].y, old[i].x);
+  for (long i = 0; i < lit_count; i++)
+    ml__draw_spot(lit_cells[i].y, lit_cells[i].x);
+  ml__draw_spot(y1, x1);
 
   LEAVE("ml__sub1_move_light", "m");
 }
 
-static void ml__sub2_move_light(const long y1, const long x1, const long y2,
-                                const long x2) {
+static void ml__sub2_move_light(const long y2, const long x2) {
   /*{ When FIND_FLAG, light only permanent features     }*/
+  coords cells[LIGHT_CELLS_MAX];
 
-  ENTER(("ml__sub2_move_light", "%d, %d, %d, %d", y1, x1, y2, x1));
+  ENTER(("ml__sub2_move_light", "%d, %d", y2, x2));
 
-  if (light_flag) {
-    for (long y = y1 - 1; y <= y1 + 1; y++)
-      for (long x = x1 - 1; x <= x1 + 1; x++)
-        cave[y][x].is_temporarily_lit = false;
-    ml__draw_block(y1, x1, y1, x1);
-    light_flag = false;
+  long const old_count = ml__turn_off_light(cells);
+  for (long i = 0; i < old_count; i++)
+    ml__draw_spot(cells[i].y, cells[i].x);
+
+  long const radius = player_light ? C_player_light_radius() : 1;
+  long const count = ml__field_of_view(y2, x2, radius, cells);
+  for (long i = 0; i < count; i++) {
+    long const y = cells[i].y;
+    long const x = cells[i].x;
+    if (player_light)
+      ml__memorize(y, x);
+    if (cave[y][x].is_permanently_lit || cave[y][x].fm)
+      ml__draw_spot(y, x);
   }
-
-  for (long y = y2 - 1; y <= y2 + 1; y++) {
-    chtype floor_str[82] = {0};
-    chtype save_str[82] = {0};
-    long floor_str_len = 0;
-    long save_str_len = 0;
-    long xpos = 0;
-    chtype tmp_char;
-
-    for (long x = x2 - 1; x <= x2 + 1; x++) {
-      bool flag = false;
-      if (!(cave[y][x].fm || cave[y][x].is_permanently_lit)) {
-        tmp_char = ' ';
-        if (player_light) {
-          if (is_in(cave[y][x].fval, pwall_set)) {
-            /* Turn on perm light */
-            cave[y][x].is_permanently_lit = true;
-            tmp_char = loc_symbol(y, x);
-            flag = true;
-          } else if (cave[y][x].tptr > 0 &&
-                     is_in(t_list[cave[y][x].tptr].tval, light_set)) {
-            /* Turn on field marker */
-            cave[y][x].fm = true;
-            tmp_char = loc_symbol(y, x);
-            flag = true;
-          }
-        }
-      } else {
-        tmp_char = loc_symbol(y, x);
-      }
-
-      if (flag) {
-        if (xpos == 0)
-          xpos = x;
-        if (save_str[0] != 0) {
-          for (long i = 0; i < save_str_len; ++i)
-            floor_str[floor_str_len++] = save_str[i];
-          save_str[0] = 0;
-          save_str_len = 0;
-        }
-        floor_str[floor_str_len++] = tmp_char;
-      } else if (xpos > 0) {
-        save_str[save_str_len++] = tmp_char;
-      }
-    } /* end for x */
-
-    if (xpos > 0) {
-      long const tmp_y = y;
-      floor_str[floor_str_len] = 0;
-      print_chstr(floor_str, tmp_y, xpos);
-    }
-  } /* end for y */
 
   LEAVE("ml__sub2_move_light", "m");
 }
@@ -198,17 +113,11 @@ static void ml__sub2_move_light(const long y1, const long x1, const long y2,
 static void ml__sub3_move_light(const long y1, const long x1, const long y2,
                                 const long x2) {
   /*{ When blinded, move only the player symbol...              }*/
+  coords old[LIGHT_CELLS_MAX];
 
   ENTER(("ml__sub3_move_light", "%d, %d, %d, %d", y1, x1, y2, x1));
 
-  if (light_flag) {
-    for (long i1 = y1 - 1; i1 <= y1 + 1; i1++) {
-      for (long i2 = x1 - 1; i2 <= x1 + 1; i2++) {
-        cave[i1][i2].is_temporarily_lit = false;
-      }
-    }
-    light_flag = false;
-  }
+  ml__turn_off_light(old);
   print(' ', y1, x1);
   print('@', y2, x2);
 
@@ -218,25 +127,21 @@ static void ml__sub3_move_light(const long y1, const long x1, const long y2,
 static void ml__sub4_move_light(const long y1, const long x1, const long y2,
                                 const long x2) {
   /*{ With no light, movement becomes involved...               }*/
+  coords old[LIGHT_CELLS_MAX];
 
   ENTER(("ml__sub4_move_light", "%d, %d, %d, %d", y1, x1, y2, x2));
 
-  light_flag = true;
-  if (cave[y1][x1].is_temporarily_lit) {
-    for (long i1 = y1 - 1; i1 <= y1 + 1; i1++) {
-      for (long i2 = x1 - 1; i2 <= x1 + 1; i2++) {
-        cave[i1][i2].is_temporarily_lit = false;
-        if (test_light(i1, i2))
-          lite_spot(i1, i2);
-        else
-          unlite_spot(i1, i2);
-      }
-    }
-  } else if (test_light(y1, x1)) {
-    lite_spot(y1, x1);
-  } else {
-    unlite_spot(y1, x1);
+  long const old_count = ml__turn_off_light(old);
+  for (long i = 0; i < old_count; i++) {
+    if (test_light(old[i].y, old[i].x))
+      lite_spot(old[i].y, old[i].x);
+    else
+      unlite_spot(old[i].y, old[i].x);
   }
+  if (test_light(y1, x1))
+    lite_spot(y1, x1);
+  else
+    unlite_spot(y1, x1);
   print('@', y2, x2);
 
   LEAVE("ml__sub4_move_light", "m");
@@ -253,7 +158,7 @@ void dungeon_light_move(const long y1, const long x1, const long y2,
     else
       ml__sub4_move_light(y1, x1, y2, x2);
   } else if (find_flag) {
-    ml__sub2_move_light(y1, x1, y2, x2); /* searching */
+    ml__sub2_move_light(y2, x2); /* searching */
   } else if (!player_light) {
     ml__sub4_move_light(y1, x1, y2, x2); /* no light */
   } else {
