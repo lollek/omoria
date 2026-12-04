@@ -40,6 +40,7 @@ void headless_print_chstr(const chtype *message, int row, int col);
 int headless_mvhline(int row, int col, chtype ch, int width);
 void headless_move_cursor(int row, int col);
 void headless_print_equipment_block(void);
+int headless_terminal_last_equipment_blindness(void);
 void headless_print_stat_block(void);
 void headless_clear_screen(void);
 void headless_flush(void);
